@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>FeedbackLens Mini — AI Tagger & Sentiment</title>
+  <style>
+    :root{
+      --bg: #fafafa;
+      --panel: #ffffff;
+      --ink: #1f2937;
+      --muted: #6b7280;
+      --accent: #2563eb;
+      --good: #10b981;
+      --bad:  #ef4444;
+      --meh:  #f59e0b;
+      --border: #e5e7eb;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      --radius: 12px;
+      --shadow: 0 6px 24px rgba(0,0,0,.08);
+      --gap: 14px;
+    }
+    .dark{
+      --bg: #0b1220;
+      --panel: #0f172a;
+      --ink: #e5e7eb;
+      --muted: #94a3b8;
+      --accent: #60a5fa;
+      --good: #34d399;
+      --bad:  #f87171;
+      --meh:  #fbbf24;
+      --border: #1e293b;
+      --shadow: 0 6px 24px rgba(0,0,0,.5);
+    }
+    *{ box-sizing: border-box; }
+    body{ margin:0; padding:24px; background:var(--bg); color:var(--ink); font: 15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,"Apple Color Emoji","Segoe UI Emoji"; }
+    .app{ max-width: 1100px; margin: 0 auto; display:flex; flex-direction: column; gap: 18px; }
+    header{ background: var(--panel); border:1px solid var(--border); border-radius: var(--radius); padding: 18px; box-shadow: var(--shadow); }
+    h1{ margin:0 0 4px 0; font-size: 24px; }
+    .muted{ color:var(--muted); }
+    .grid{ display:grid; grid-template-columns: 1fr; gap: var(--gap); }
+    @media(min-width: 980px){ .grid{ grid-template-columns: 1fr 1fr; } }
+    .card{ background: var(--panel); border:1px solid var(--border); border-radius: var(--radius); padding: 16px; box-shadow: var(--shadow); }
+    label{ font-weight:600; display:block; margin-bottom:8px; }
+    textarea{ width:100%; min-height:200px; resize:vertical; border:1px solid var(--border); border-radius:10px; padding:12px; font-family: var(--mono); background:#fff; color:#0f172a;}
+    .dark textarea{ background:#0b1220; color:#e5e7eb; }
+    button{ appearance:none; border:0; cursor:pointer; background: var(--accent); color:#0b1220; font-weight:700; padding: 10px 14px; border-radius:10px; }
+    button.ghost{ background:#fff; color:var(--ink); border:1px solid var(--border); }
+    .dark button.ghost{ background:#0b1220; color:var(--ink); }
+    button:disabled{ opacity:.5; cursor:not-allowed; }
+    .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+    .row.spread{ justify-content:space-between; }
+    .pill{ padding:4px 10px; border-radius:999px; font-weight:700; font-size:12px; border:1px solid var(--border); background:#fff; color:#0f172a;}
+    .dark .pill{ background:#0b1220; color:var(--ink); }
+    .stat{ display:flex; justify-content:space-between; gap:8px; margin:8px 0; font-size:14px; }
+    .bar{ height:10px; border-radius:999px; background:#eef2ff; overflow:hidden; border:1px solid var(--border); }
+    .dark .bar{ background:#1e293b; }
+    .bar > i{ display:block; height:100%; background: var(--accent); width:0%; }
+    select, .toggle{
+      background:#fff; color:#0f172a; border:1px solid var(--border); border-radius:8px; padding:8px 10px; font-weight:600;
+    }
+    .dark select, .dark .toggle{ background:#0b1220; color:#e5e7eb; }
+    table{ width:100%; border-collapse:collapse; font-size:14px; border:1px solid var(--border); border-radius:10px; overflow:hidden; }
+    th, td{ border-bottom:1px solid var(--border); padding:10px; vertical-align: top; background:#fff; color:#0f172a; }
+    .dark th, .dark td{ background:#0b1220; color:#e5e7eb; }
+    th{ text-align:left; background:#f1f5f9; }
+    .dark th{ background:#0b1325; }
+    .sent-positive{ color:var(--good); font-weight:700; }
+    .sent-negative{ color:var(--bad); font-weight:700; }
+    .sent-neutral{ color:var(--meh); font-weight:700; }
+    .note{ font-size:12px; color:var(--muted); margin-top:8px; }
+    .howto li{ margin-bottom:6px; }
+    .footer{ font-size:12px; color:var(--muted); }
+    .tag{ background:#f1f5f9; border:1px solid var(--border); border-radius:6px; padding:2px 6px; margin-right:6px; display:inline-block; }
+    .dark .tag{ background:#0b1325; }
+    .reason{ color:#334155; font-size:12px; }
+    .dark .reason{ color:#93a3b8; }
+    .divider{ height:1px; background:var(--border); margin:10px 0; }
+  </style>
+</head>
+<body>
+  <main class="app" aria-live="polite">
+    <header>
+      <div class="row spread">
+        <div>
+          <h1>FeedbackLens Mini</h1>
+          <p class="muted">
+            Paste comments ➜ get <b>sentiment</b>, <b>topic tags</b>, and <b>action ideas</b>. No sign-in. No backend.
+          </p>
+        </div>
+        <div class="row">
+          <button id="themeBtn" class="ghost toggle" title="Toggle theme">🌗 Dark Mode</button>
+        </div>
+      </div>
+      <ul class="howto">
+        <li><b>1)</b> Paste one comment per line (or click “Load Test Data” / Import CSV).</li>
+        <li><b>2)</b> Click <i>Analyze</i>.</li>
+        <li><b>3)</b> Review summary, filters, and per-comment reasoning.</li>
+      </ul>
+    </header>
+
+    <section class="grid">
+      <section class="card">
+        <label for="comments">Comments (one per line)</label>
+        <textarea id="comments" placeholder="Example:
+Shipping was late and the box was dented.
+Great quality for the price—totally worth it!
+App keeps crashing on login, super frustrating.
+Support was helpful but response took two days."></textarea>
+        <div class="row" style="margin-top:10px;">
+          <button id="analyzeBtn" title="Analyze pasted comments">Analyze</button>
+          <button id="csvBtn" class="ghost" title="Download results as CSV" disabled>Download CSV</button>
+          <button id="importBtn" class="ghost" title="Import a CSV of comments">Import CSV</button>
+          <input id="fileInput" type="file" accept=".csv,text/csv" style="display:none" />
+          <button id="loadTestBtn" class="ghost" title="Fill with 10 QA test comments">Load Test Data</button>
+          <button id="clearBtn" class="ghost" title="Clear comments and analysis">Clear</button>
+          <span class="note">Autosaves to your browser (localStorage).</span>
+        </div>
+      </section>
+
+      <section class="card" id="summary">
+        <div class="row" style="justify-content:space-between;">
+          <div class="pill">Total: <b id="totalCount">0</b></div>
+          <div class="pill">Positive: <b id="posCount">0</b></div>
+          <div class="pill">Neutral: <b id="neuCount">0</b></div>
+          <div class="pill">Negative: <b id="negCount">0</b></div>
+        </div>
+
+        <h3 style="margin:12px 0 6px;">Sentiment</h3>
+        <div class="stat"><span>Positive</span><span><b id="posPct">0%</b></span></div>
+        <div class="bar" aria-label="Positive percentage"><i id="posBar"></i></div>
+
+        <div class="stat"><span>Neutral</span><span><b id="neuPct">0%</b></span></div>
+        <div class="bar" aria-label="Neutral percentage"><i id="neuBar"></i></div>
+
+        <div class="stat"><span>Negative</span><span><b id="negPct">0%</b></span></div>
+        <div class="bar" aria-label="Negative percentage"><i id="negBar"></i></div>
+
+        <div class="divider"></div>
+        <div class="row">
+          <label for="topicFilter" class="muted">Filter:</label>
+          <select id="topicFilter" title="Filter by topic">
+            <option value="all">All topics</option>
+            <option value="price">price</option>
+            <option value="quality">quality</option>
+            <option value="shipping">shipping</option>
+            <option value="support">support</option>
+            <option value="ui">ui</option>
+          </select>
+          <select id="sentFilter" title="Filter by sentiment">
+            <option value="all">All sentiments</option>
+            <option value="positive">positive</option>
+            <option value="neutral">neutral</option>
+            <option value="negative">negative</option>
+          </select>
+          <button id="resetFilters" class="ghost">Reset Filters</button>
+          <button id="copySummaryBtn" class="ghost" title="Copy key stats and actions">Copy Summary</button>
+        </div>
+
+        <h3 style="margin:16px 0 6px;">Top Topics</h3>
+        <div id="topicStats" class="note">Run an analysis to see topic counts.</div>
+
+        <h3 style="margin:16px 0 6px;">Suggested Actions</h3>
+        <ul id="actions" class="note"><li>Run an analysis to see data-driven suggestions.</li></ul>
+      </section>
+    </section>
+
+    <section class="card">
+      <h3 style="margin-top:0;">Details</h3>
+      <table id="resultsTable">
+        <thead>
+          <tr>
+            <th style="width:5%;">#</th>
+            <th style="width:35%;">Comment</th>
+            <th style="width:12%;">Sentiment</th>
+            <th style="width:23%;">Topics</th>
+            <th>Reasoning</th>
+          </tr>
+        </thead>
+        <tbody id="resultsBody">
+          <tr><td colspan="5" class="muted">No results yet. Paste comments and click Analyze.</td></tr>
+        </tbody>
+      </table>
+      <p class="note">This is a simple rule-based demo (transparent and explainable). It’s not a neural model.</p>
+    </section>
+
+    <section class="footer">
+      <p><b>Made by your AI team:</b> PM, UX, Frontend, Analytics, QA, and Tech Writer working together (you’re the manager!).</p>
+    </section>
+  </main>
+
+  <script>
+    const STORAGE_KEY_COMMENTS = 'flmini_v2_comments';
+    const STORAGE_KEY_RESULTS  = 'flmini_v2_lastResults';
+    const STORAGE_KEY_THEME    = 'flmini_theme';
+
+    const TOPIC_KEYWORDS = {
+      price:   ['price','expensive','cheap','cost','value','afford','overpriced'],
+      quality: ['quality','broke','broken','defect','durable','sturdy','flimsy','scratched'],
+      shipping:['shipping','delivery','late','delay','delayed','lost','package','packaging','arrived','dented'],
+      support: ['support','help','service','agent','customer service','response','ticket','refund','escalation'],
+      ui:      ['app','website','bug','crash','slow','lag','login','interface','ui','ux','confusing']
+    };
+    const POS_WORDS = ['great','good','love','amazing','awesome','helpful','fast','easy','worth','perfect','happy','satisfied'];
+    const NEG_WORDS = ['bad','poor','hate','awful','terrible','slow','bug','crash','late','broken','frustrating','rude','expensive'];
+    const SENTIMENT = { POSITIVE:'positive', NEUTRAL:'neutral', NEGATIVE:'negative' };
+    const el = id => document.getElementById(id);
+
+    function normalize(str){ return (' ' + str.toLowerCase() + ' ').replace(/[^a-z0-9]+/g,' ').replace(/\s+/g,' ').trim() + ' '; }
+    function hitsFor(list, text){
+      const t = ' ' + normalize(text);
+      const hits = [];
+      for(const w of list){
+        const wn = ' ' + w.toLowerCase().replace(/[^a-z0-9]+/g,' ') + ' ';
+        if(t.includes(wn)) hits.push(w);
+      }
+      return hits;
+    }
+    function getSentiment(text){
+      const pos = hitsFor(POS_WORDS, text);
+      const neg = hitsFor(NEG_WORDS, text);
+      const score = pos.length - neg.length;
+      let label = SENTIMENT.NEUTRAL;
+      if(score > 0) label = SENTIMENT.POSITIVE;
+      if(score < 0) label = SENTIMENT.NEGATIVE;
+      const reason = [];
+      if(pos.length) reason.push('Positive words: ' + pos.join(', '));
+      if(neg.length) reason.push('Negative words: ' + neg.join(', '));
+      if(!pos.length && !neg.length) reason.push('No sentiment keywords found.');
+      return { label, score, reason: reason.join(' | ') };
+    }
+    function getTopics(text){
+      const out = [];
+      for(const [topic, words] of Object.entries(TOPIC_KEYWORDS)){
+        const h = hitsFor(words, text);
+        if(h.length) out.push({ topic, hits: h });
+      }
+      return out;
+    }
+    function suggestActions(counts, topicCounts, total){
+      const actions = [];
+      const negPct = total ? Math.round((counts.neg / total) * 100) : 0;
+      const shipNeg = topicCounts.shipping?.neg || 0;
+      const uiNeg   = topicCounts.ui?.neg || 0;
+      const priceNeg= topicCounts.price?.neg || 0;
+      if(negPct >= 30) actions.push(`Overall negativity is ${negPct}% — run a root-cause review across top 2 problem topics.`);
+      if(shipNeg >= 2) actions.push(`Shipping complaints (${shipNeg}) — audit carrier SLAs and packaging.`);
+      if(uiNeg >= 2)   actions.push(`UI issues (${uiNeg}) — reproduce crashes and review login flow and performance.`);
+      if(priceNeg >= 2)actions.push(`Pricing pushback (${priceNeg}) — review value messaging and promo strategy.`);
+      if(actions.length === 0) actions.push('No major red flags. Double down on what’s working (highlight positives in marketing).');
+      return actions;
+    }
+
+    let lastResults = [];
+    let filteredResults = [];
+    let lastCounts = { pos:0, neu:0, neg:0 };
+    let lastTopicCounts = {};
+    let lastTotal = 0;
+
+    function setBar(id, pct){ el(id).style.width = Math.max(0, Math.min(100, pct)) + '%'; }
+
+    function renderTopicStats(topicCounts, total){
+      const topicDiv = el('topicStats');
+      if(Object.keys(topicCounts).length === 0){
+        topicDiv.innerHTML = '<span class="muted">No topic keywords detected.</span>';
+        return;
+      }
+      const parts = [];
+      for(const [topic, obj] of Object.entries(topicCounts)){
+        parts.push(`
+          <div class="stat">
+            <span><b>${topic}</b></span>
+            <span>${obj.total} total ( +${obj.pos} / 0 ${obj.neu} / -${obj.neg} )</span>
+          </div>
+          <div class="bar"><i style="width:${Math.round((obj.total/total)*100)}%"></i></div>
+        `);
+      }
+      topicDiv.innerHTML = parts.join('');
+    }
+
+    function escapeHtml(s){ return String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;'); }
+
+    function applyFilters(){
+      const topic = el('topicFilter').value;
+      const sent  = el('sentFilter').value;
+      filteredResults = lastResults.filter(r => {
+        const sentOk = (sent === 'all') || (r.sentiment.label === sent);
+        theTopic = (topic === 'all') || r.topics.some(t => t.topic === topic);
+        return sentOk && theTopic;
+      });
+      renderTable();
+    }
+
+    function renderTable(){
+      const body = el('resultsBody');
+      body.innerHTML = '';
+      if(!filteredResults.length){
+        body.innerHTML = '<tr><td colspan="5" class="muted">No rows match the current filters.</td></tr>';
+        return;
+      }
+      filteredResults.forEach((row, idx) => {
+        const topicHtml = row.topics.length ? row.topics.map(t => `<span class="tag">${t.topic}</span>`).join(' ') : '<span class="muted">—</span>';
+        const topicReason = row.topics.length ? row.topics.map(t => `${t.topic}: ${t.hits.join(', ')}`).join(' | ') : 'No topic keywords found.';
+        const sentClass = row.sentiment.label === 'positive' ? 'sent-positive' : row.sentiment.label === 'negative' ? 'sent-negative' : 'sent-neutral';
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td>${idx+1}</td>
+          <td>${escapeHtml(row.text)}</td>
+          <td class="${sentClass}">${row.sentiment.label}</td>
+          <td>${topicHtml}</td>
+          <td><div class="reason">${escapeHtml(row.sentiment.reason)} | ${escapeHtml(topicReason)}</div></td>
+        `;
+        body.appendChild(tr);
+      });
+    }
+
+    el('analyzeBtn').addEventListener('click', () => {
+      const lines = el('comments').value.split('\n').map(s => s.trim()).filter(Boolean);
+      if(lines.length === 0){ alert('Please paste at least one comment.'); return; }
+
+      lastResults = [];
+      lastCounts = { pos:0, neu:0, neg:0 };
+      lastTopicCounts = {};
+
+      for(const line of lines){
+        const s = getSentiment(line);
+        const t = getTopics(line);
+        if(s.label === SENTIMENT.POSITIVE) lastCounts.pos++;
+        else if(s.label === SENTIMENT.NEGATIVE) lastCounts.neg++;
+        else lastCounts.neu++;
+        for(const {topic} of t){
+          lastTopicCounts[topic] ??= {pos:0, neu:0, neg:0, total:0};
+          if(s.label === 'positive') lastTopicCounts[topic].pos++;
+          else if(s.label === 'negative') lastTopicCounts[topic].neg++;
+          else lastTopicCounts[topic].neu++;
+          lastTopicCounts[topic].total++;
+        }
+        lastResults.push({ text: line, sentiment: s, topics: t });
+      }
+
+      lastTotal = lines.length;
+      el('totalCount').textContent = lastTotal;
+      el('posCount').textContent = lastCounts.pos;
+      el('neuCount').textContent = lastCounts.neu;
+      el('negCount').textContent = lastCounts.neg;
+
+      const posPct = Math.round((lastCounts.pos/lastTotal)*100);
+      const neuPct = Math.round((lastCounts.neu/lastTotal)*100);
+      const negPct = Math.round((lastCounts.neg/lastTotal)*100);
+      el('posPct').textContent = posPct + '%';
+      el('neuPct').textContent = neuPct + '%';
+      el('negPct').textContent = negPct + '%';
+      setBar('posBar', posPct); setBar('neuBar', neuPct); setBar('negBar', negPct);
+
+      renderTopicStats(lastTopicCounts, lastTotal);
+      const actions = suggestActions(lastCounts, lastTopicCounts, lastTotal);
+      el('actions').innerHTML = actions.map(a => `<li>${a}</li>`).join('');
+
+      applyFilters();
+      el('csvBtn').disabled = lastResults.length === 0;
+      try{ localStorage.setItem(STORAGE_KEY_RESULTS, JSON.stringify(lastResults)); }catch(e){}
+    });
+
+    function exportCSV(){
+      if(!lastResults.length){ alert('Run an analysis first.'); return; }
+      const rows = [['Comment','Sentiment','Topics','SentimentReason','TopicReason']];
+      for(const r of lastResults){
+        const topics = r.topics.map(t => t.topic).join('; ');
+        const topicReason = r.topics.length ? r.topics.map(t => `${t.topic}: ${t.hits.join(', ')}`).join(' | ') : 'No topic keywords found.';
+        rows.push([r.text, r.sentiment.label, topics || '—', r.sentiment.reason, topicReason]);
+      }
+      const csv = '\ufeff' + rows.map(cols => cols.map(v => `"${String(v).replace(/"/g,'""')}"`).join(',')).join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = url;
+      const ts = new Date().toISOString().slice(0,19).replace(/[:T]/g,'-');
+      a.download = `feedbacklens-results-${ts}.csv`;
+      document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+    }
+    el('csvBtn').addEventListener('click', exportCSV);
+
+    el('importBtn').addEventListener('click', () => el('fileInput').click());
+    el('fileInput').addEventListener('change', async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if(!file) return;
+      const text = await file.text();
+      const comments = parseCSVToComments(text);
+      if(!comments.length){ alert('No comments found in CSV. Expect a column like "Comment" or one text column.'); return; }
+      el('comments').value = comments.join('\n');
+      try{ localStorage.setItem(STORAGE_KEY_COMMENTS, el('comments').value); }catch(err){}
+      alert(`Loaded ${comments.length} comments from CSV.`);
+    });
+
+    function parseCSV(raw){
+      const rows = [];
+      let i=0, field='', row=[], inQuotes=false;
+      while(i < raw.length){
+        const c = raw[i];
+        if(inQuotes){
+          if(c === '"'){
+            if(raw[i+1] === '"'){ field += '"'; i++; }
+            else inQuotes = false;
+          }else{
+            field += c;
+          }
+        }else{
+          if(c === '"'){ inQuotes = true; }
+          else if(c === ','){ row.push(field); field=''; }
+          else if(c === '\n'){
+            row.push(field); rows.push(row); row=[]; field='';
+          }else if(c === '\r'){ }
+          else{ field += c; }
+        }
+        i++;
+      }
+      row.push(field); rows.push(row);
+      if(rows.length && rows[rows.length-1].length === 1 && rows[rows.length-1][0] === '') rows.pop();
+      return rows;
+    }
+    function parseCSVToComments(text){
+      const rows = parseCSV(text);
+      if(!rows.length) return [];
+      const header = rows[0].map(h => h.trim().toLowerCase());
+      const candidates = ['comment','comments','text','feedback','review','message','body'];
+      let colIdx = -1;
+      for(let i=0;i<header.length;i++) if(candidates.includes(header[i])){ colIdx = i; break; }
+      const dataRows = (colIdx >= 0) ? rows.slice(1) : rows;
+      const out = [];
+      for(const r of dataRows){
+        if(!r.length) continue;
+        const cell = (colIdx >= 0) ? r[colIdx] : r[0];
+        const v = (cell||'').toString().trim();
+        if(v) out.push(v);
+      }
+      return out;
+    }
+
+    function getTestData(){
+      return [
+        'Great quality for the price, super happy.',
+        'The app keeps crashing after login—very frustrating.',
+        'Shipping was two days late and the box was dented.',
+        'Support was polite and fixed my issue.',
+        'It’s okay, nothing special.',
+        'Too expensive for what it offers.',
+        'Website is slow on mobile and the interface is confusing.',
+        'Delivery arrived early, nice surprise!',
+        'Good value, but packaging could be better.',
+        'Response from customer service took too long.'
+      ].join('\n');
+    }
+    el('loadTestBtn').addEventListener('click', () => {
+      el('comments').value = getTestData();
+      try{ localStorage.setItem(STORAGE_KEY_COMMENTS, el('comments').value); }catch(e){}
+    });
+
+    // ✅ FIX: Clear button now resets UI + storage + filters
+    function resetUI(){
+      el('comments').value = '';
+      el('resultsBody').innerHTML = '<tr><td colspan="5" class="muted">No results yet. Paste comments and click Analyze.</td></tr>';
+      el('totalCount').textContent = '0';
+      el('posCount').textContent = '0';
+      el('neuCount').textContent = '0';
+      el('negCount').textContent = '0';
+      el('posPct').textContent = '0%';
+      el('neuPct').textContent = '0%';
+      el('negPct').textContent = '0%';
+      setBar('posBar',0); setBar('neuBar',0); setBar('negBar',0);
+      el('topicStats').innerHTML = 'Run an analysis to see topic counts.';
+      el('actions').innerHTML = '<li>Run an analysis to see data-driven suggestions.</li>';
+      el('topicFilter').value = 'all';
+      el('sentFilter').value = 'all';
+      el('csvBtn').disabled = true;
+      lastResults = [];
+      filteredResults = [];
+      lastCounts = { pos:0, neu:0, neg:0 };
+      lastTopicCounts = {};
+      lastTotal = 0;
+    }
+    el('clearBtn').addEventListener('click', () => {
+      resetUI();
+      try{
+        localStorage.removeItem(STORAGE_KEY_COMMENTS);
+        localStorage.removeItem(STORAGE_KEY_RESULTS);
+      }catch(e){}
+    });
+
+    el('topicFilter').addEventListener('change', applyFilters);
+    el('sentFilter').addEventListener('change', applyFilters);
+    el('resetFilters').addEventListener('click', () => {
+      el('topicFilter').value = 'all';
+      el('sentFilter').value = 'all';
+      applyFilters();
+    });
+
+    el('copySummaryBtn').addEventListener('click', async () => {
+      const actions = Array.from(el('actions').querySelectorAll('li')).map(li => li.textContent.trim());
+      const summary = [
+        `Total: ${el('totalCount').textContent}`,
+        `Positive: ${el('posCount').textContent} (${el('posPct').textContent})`,
+        `Neutral: ${el('neuCount').textContent} (${el('neuPct').textContent})`,
+        `Negative: ${el('negCount').textContent} (${el('negPct').textContent})`,
+        '',
+        'Actions:',
+        actions.length ? actions.map((a,i)=>`${i+1}. ${a}`).join('\n') : 'None'
+      ].join('\n');
+      try{
+        await navigator.clipboard.writeText(summary);
+        alert('Summary copied to clipboard.');
+      }catch(e){
+        const ta = document.createElement('textarea');
+        ta.value = summary; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove();
+        alert('Summary copied.');
+      }
+    });
+
+    function setTheme(mode){
+      if(mode === 'dark'){ document.body.classList.add('dark'); el('themeBtn').textContent = '🌞 Light Mode'; }
+      else{ document.body.classList.remove('dark'); el('themeBtn').textContent = '🌗 Dark Mode'; }
+      try{ localStorage.setItem(STORAGE_KEY_THEME, mode); }catch(e){}
+    }
+    el('themeBtn').addEventListener('click', () => {
+      const isDark = document.body.classList.contains('dark');
+      setTheme(isDark ? 'light' : 'dark');
+    });
+
+    document.addEventListener('DOMContentLoaded', () => {
+      try{
+        const savedTheme = localStorage.getItem(STORAGE_KEY_THEME);
+        if(savedTheme) setTheme(savedTheme);
+      }catch(e){}
+      try{
+        const saved = localStorage.getItem(STORAGE_KEY_COMMENTS);
+        if(saved) el('comments').value = saved;
+        const savedResults = localStorage.getItem(STORAGE_KEY_RESULTS);
+        if(savedResults){
+          const arr = JSON.parse(savedResults);
+          if(Array.isArray(arr) && arr.length) el('csvBtn').disabled = false;
+        }
+      }catch(e){}
+    });
+
+    let saveTimer = null;
+    el('comments').addEventListener('input', () => {
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(() => {
+        try{ localStorage.setItem(STORAGE_KEY_COMMENTS, el('comments').value); }catch(e){}
+      }, 180);
+    });
+  </script>
+</body>
+</html>
